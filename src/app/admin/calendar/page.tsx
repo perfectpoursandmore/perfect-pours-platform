@@ -11,7 +11,7 @@ import {
   weekLabel,
 } from "@/lib/calendar-dates";
 import type { CalendarEvent } from "./types";
-import { clientName } from "./types";
+import { clientName, shortStartTime } from "./types";
 import { EventChip, EventNameLink } from "./EventChip";
 import { EventQuickView } from "./EventQuickView";
 import { QuickAddEvent } from "./QuickAddEvent";
@@ -56,11 +56,13 @@ export default async function AdminCalendarPage({
 
   const { data: events } = await supabase
     .from("events")
-    .select("id, name, event_type, event_date, venue_name, city, status, clients(first_name, last_name)")
+    .select("id, name, event_type, event_date, venue_name, city, status, guest_arrival_time, clients(first_name, last_name)")
     .in("status", relevantStatuses)
     .gte("event_date", rangeStart)
     .lte("event_date", rangeEnd)
-    .order("event_date", { ascending: true });
+    .order("event_date", { ascending: true })
+    // Earliest first within a day; events with no start time go last.
+    .order("guest_arrival_time", { ascending: true, nullsFirst: false });
 
   const eventsByDate = new Map<string, CalendarEvent[]>();
   for (const event of (events ?? []) as CalendarEvent[]) {
@@ -261,9 +263,9 @@ function WeekGrid({
                 dayEvents.map((event) => (
                   <div key={event.id} style={{ marginBottom: "0.5rem" }}>
                     <EventChip event={event} />
-                    {clientName(event) && (
-                      <div style={{ fontSize: "0.72rem", color: "var(--color-muted)" }}>{clientName(event)}</div>
-                    )}
+                    <div style={{ fontSize: "0.72rem", color: "var(--color-muted)" }}>
+                      {EVENT_TYPE_LABELS[event.event_type] ?? event.event_type}
+                    </div>
                   </div>
                 ))
               )}
@@ -299,7 +301,10 @@ function Agenda({ events }: { events: CalendarEvent[] }) {
         <tbody>
           {events.map((event) => (
             <tr key={event.id} style={{ borderBottom: "1px solid var(--color-border)" }}>
-              <td style={{ padding: "0.75rem 1rem", whiteSpace: "nowrap" }}>{formatDate(event.event_date)}</td>
+              <td style={{ padding: "0.75rem 1rem", whiteSpace: "nowrap" }}>
+                {formatDate(event.event_date)}
+                {shortStartTime(event) && <span style={{ color: "var(--color-muted)" }}>, {shortStartTime(event)}</span>}
+              </td>
               <td style={{ padding: "0.75rem 1rem" }}>
                 <EventNameLink event={event} />{" "}
                 <span style={{ color: "var(--color-muted)", fontSize: "0.85rem" }}>
