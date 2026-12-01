@@ -2,7 +2,7 @@
 
 import type { MouseEvent } from "react";
 import type { CalendarEvent } from "./types";
-import { clientName } from "./types";
+import { chipLabel, clientName, shortStartTime } from "./types";
 import { isPlainLeftClick, openEventQuickView } from "./quickview-bus";
 
 // A plain left-click opens the quick-view popover in place; cmd/ctrl/shift
@@ -16,9 +16,14 @@ function handleClick(eventId: string) {
   };
 }
 
-// Small block chip used in the month and week grids.
+// Small block chip used in the month and week grids. Reads
+// "7pm - Sarah Smith": start time, then the client's name. On a phone the
+// time sits on its own line so the name isn't cut down to a couple of
+// letters (see .event-chip in globals.css).
 export function EventChip({ event }: { event: CalendarEvent }) {
   const client = clientName(event);
+  const time = shortStartTime(event);
+  const label = chipLabel(event);
   const hold = event.status === "inquiry";
   // Yellow = hold, green = booked, gray = done (see globals.css).
   const chipClass = hold ? "chip-hold" : event.status === "completed" ? "chip-done" : "chip-booked";
@@ -26,24 +31,17 @@ export function EventChip({ event }: { event: CalendarEvent }) {
     <a
       href={`/admin/events/${event.id}`}
       onClick={handleClick(event.id)}
-      className={chipClass}
-      style={{
-        display: "block",
-        fontSize: "0.78rem",
-        padding: "0.15rem 0.35rem",
-        borderRadius: 4,
-        marginBottom: 2,
-        textDecoration: "none",
-        color: "inherit",
-        border: "1px solid transparent",
-        whiteSpace: "nowrap",
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-      }}
-      title={`${hold ? "HOLD: " : ""}${event.name}${client ? ` — ${client}` : ""}`}
+      className={`event-chip ${chipClass}`}
+      title={`${hold ? "HOLD: " : ""}${time ? `${time} - ` : ""}${label}${client && event.name !== client ? ` (${event.name})` : ""}`}
     >
-      {hold && <strong>HOLD </strong>}
-      {event.name}
+      {hold && <strong className="event-chip-hold">HOLD </strong>}
+      {time && (
+        <span className="event-chip-time">
+          {time}
+          <span className="event-chip-dash"> - </span>
+        </span>
+      )}
+      <span className="event-chip-name">{label}</span>
     </a>
   );
 }
