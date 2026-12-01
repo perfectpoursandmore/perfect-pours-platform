@@ -11,7 +11,7 @@ import {
   weekLabel,
 } from "@/lib/calendar-dates";
 import type { CalendarEvent } from "./types";
-import { clientName, shortStartTime } from "./types";
+import { clientName, shortArrivalTime } from "./types";
 import { EventChip, EventNameLink } from "./EventChip";
 import { EventQuickView } from "./EventQuickView";
 import { QuickAddEvent } from "./QuickAddEvent";
@@ -56,13 +56,13 @@ export default async function AdminCalendarPage({
 
   const { data: events } = await supabase
     .from("events")
-    .select("id, name, event_type, event_date, venue_name, city, status, guest_arrival_time, clients(first_name, last_name)")
+    .select("id, name, event_type, event_date, venue_name, city, status, staff_arrival_time, clients(first_name, last_name)")
     .in("status", relevantStatuses)
     .gte("event_date", rangeStart)
     .lte("event_date", rangeEnd)
     .order("event_date", { ascending: true })
-    // Earliest first within a day; events with no start time go last.
-    .order("guest_arrival_time", { ascending: true, nullsFirst: false });
+    // Earliest staff arrival first within a day; events with no arrival time go last.
+    .order("staff_arrival_time", { ascending: true, nullsFirst: false });
 
   const eventsByDate = new Map<string, CalendarEvent[]>();
   for (const event of (events ?? []) as CalendarEvent[]) {
@@ -303,7 +303,7 @@ function Agenda({ events }: { events: CalendarEvent[] }) {
             <tr key={event.id} style={{ borderBottom: "1px solid var(--color-border)" }}>
               <td style={{ padding: "0.75rem 1rem", whiteSpace: "nowrap" }}>
                 {formatDate(event.event_date)}
-                {shortStartTime(event) && <span style={{ color: "var(--color-muted)" }}>, {shortStartTime(event)}</span>}
+                {shortArrivalTime(event) && <span style={{ color: "var(--color-muted)" }}>, {shortArrivalTime(event)}</span>}
               </td>
               <td style={{ padding: "0.75rem 1rem" }}>
                 <EventNameLink event={event} />{" "}
