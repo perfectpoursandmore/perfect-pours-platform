@@ -4,7 +4,8 @@ import { isEmailConfigured, sendEmail } from "@/lib/email";
 import { addDays, todayDateString, zonedTimeToIso } from "@/lib/calendar-dates";
 import { formatDate, formatTime } from "@/lib/labels";
 import { getPreferences } from "@/lib/preferences";
-import { startOfTodayIso } from "@/lib/personal-todos";
+import { startOfDayIso } from "@/lib/personal/dates";
+import { loadDays } from "@/lib/personal/data";
 
 // Runs every morning (vercel.json: 12:00 UTC = 7 AM Eastern in winter,
 // 8 AM in summer). Two jobs, each with an on/off switch on the Today screen:
@@ -38,7 +39,7 @@ export async function GET(request: Request) {
 
   // Personal list: drop what was checked off before today. Harmless if the
   // personal_todos table hasn't been set up yet (the call just errors).
-  await supabase.from("personal_todos").delete().eq("is_done", true).lt("done_at", startOfTodayIso());
+  await supabase.from("personal_todos").delete().eq("is_done", true).lt("done_at", startOfDayIso(todayDateString()));
 
   const owner = await ownerLogin(supabase);
   const to = process.env.ADMIN_NOTIFICATION_EMAIL || owner?.email || null;
@@ -72,6 +73,12 @@ export async function GET(request: Request) {
     const todayEvents = (events ?? []).filter((e) => e.event_date === today);
     const laterEvents = (events ?? []).filter((e) => e.event_date !== today);
     const personalItems = personal ?? [];
+    // Her own plans, bills, birthdays and home jobs for today (work events are already listed below).
+    const personalDay = owner
+      ? (await loadDays(supabase, owner.id, today, today).catch(() => [])).filter((t) => t.kind !== "work" && t.kind !== "call")
+      : [];
+    const dayLine = (t: (typeof personalDay)[number]) =>
+      `${t.kind === "plan" ? (t.time ? `${formatTime(zonedTimeToIso(today, t.time))} · ` : "") : t.kind === "bill" ? "Bill due: " : t.kind === "date" ? "🎁 " : "Home: "}${esc(t.title)}`;
     const todoCount = (todos ?? []).length + personalItems.length;
     const callCount = (calls ?? []).length;
 
@@ -84,6 +91,7 @@ export async function GET(request: Request) {
     const html = `<div style="font-family:system-ui,-apple-system,sans-serif;font-size:15px;color:#111;max-width:520px">
 <p style="margin:0 0 4px">Good morning! Here's your day.</p>
 ${(todos ?? []).length || !personalItems.length ? section("To do", (todos ?? []).slice(0, 15).map((t) => esc(t.item)), "Nothing on your list. 🎉") : ""}
+${personalDay.length ? section("Your day", personalDay.map(dayLine), "") : ""}
 ${personalItems.length ? section("Personal", personalItems.slice(0, 15).map((t) => esc(t.item)), "") + `<p style="margin:6px 0 0;font-size:13px"><a href="${appUrl}/admin/personal" style="color:#8a2346">Open my Personal Dashboard</a></p>` : ""}
 ${section("Calls today", (calls ?? []).map((c) => `${formatTime(c.consultation_at)} · ${esc(`${c.first_name} ${c.last_name ?? ""}`.trim())}`), "No calls today.")}
 ${section("Events today", todayEvents.map((e) => `${e.guest_arrival_time ? `${formatTime(e.guest_arrival_time)} · ` : ""}${esc(e.name)}`), "No events today.")}
