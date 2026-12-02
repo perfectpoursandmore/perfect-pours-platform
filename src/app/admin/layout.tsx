@@ -35,6 +35,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       // both template pages under Settings; the full event list on Calendar.
       navItems={[
         { label: "Today", href: "/admin" },
+        // Faith's own page (home + life). Lives in the admin area, so staff
+        // never see it, and each item belongs to the login that wrote it.
+        { label: "Personal Dashboard", href: "/admin/personal" },
         { label: "Calendar", href: "/admin/calendar" },
         { label: "Clients", href: "/admin/clients" },
         { label: "Staff", href: "/admin/staff" },

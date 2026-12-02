@@ -4,11 +4,16 @@ import { isEmailConfigured, sendEmail } from "@/lib/email";
 import { addDays, todayDateString, zonedTimeToIso } from "@/lib/calendar-dates";
 import { formatDate, formatTime } from "@/lib/labels";
 import { getPreferences } from "@/lib/preferences";
+import { startOfTodayIso } from "@/lib/personal-todos";
 
 // Runs every morning (vercel.json: 12:00 UTC = 7 AM Eastern in winter,
 // 8 AM in summer). Two jobs, each with an on/off switch on the Today screen:
 //   1. clear the to-do items Faith checked off, so the list starts fresh
-//   2. email her the day: to-dos, calls, events, and texts waiting
+//   2. email her the day: to-dos, personal list, calls, events, and texts waiting
+//
+// Her Personal Dashboard list needs no clearing switch: unchecked items
+// carry over by themselves, and ones checked off before today are tidied
+// away here every morning.
 //
 // Vercel sends "Authorization: Bearer $CRON_SECRET" when CRON_SECRET is set
 // in the project's environment variables; without it set, only Vercel's
@@ -31,14 +36,22 @@ export async function GET(request: Request) {
     result.cleared = !error;
   }
 
-  const to = await adminEmail(supabase);
+  // Personal list: drop what was checked off before today. Harmless if the
+  // personal_todos table hasn't been set up yet (the call just errors).
+  await supabase.from("personal_todos").delete().eq("is_done", true).lt("done_at", startOfTodayIso());
+
+  const owner = await ownerLogin(supabase);
+  const to = process.env.ADMIN_NOTIFICATION_EMAIL || owner?.email || null;
   if (prefs.morning_email && isEmailConfigured() && to) {
     const today = todayDateString();
     const dayStart = zonedTimeToIso(today, "00:00")!;
     const dayEnd = zonedTimeToIso(addDays(today, 1), "00:00")!;
 
-    const [{ data: todos }, { data: calls }, { data: events }, { count: textCount }] = await Promise.all([
+    const [{ data: todos }, { data: personal }, { data: calls }, { data: events }, { count: textCount }] = await Promise.all([
       supabase.from("todos").select("item").eq("is_done", false).order("created_at"),
+      owner
+        ? supabase.from("personal_todos").select("item").eq("owner_id", owner.id).eq("is_done", false).order("created_at")
+        : Promise.resolve({ data: [] as { item: string }[] }),
       supabase
         .from("leads")
         .select("first_name, last_name, consultation_at")
@@ -58,7 +71,8 @@ export async function GET(request: Request) {
     const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://perfect-pours-platform.vercel.app").replace(/\/$/, "");
     const todayEvents = (events ?? []).filter((e) => e.event_date === today);
     const laterEvents = (events ?? []).filter((e) => e.event_date !== today);
-    const todoCount = (todos ?? []).length;
+    const personalItems = personal ?? [];
+    const todoCount = (todos ?? []).length + personalItems.length;
     const callCount = (calls ?? []).length;
 
     const section = (title: string, rows: string[], empty: string) =>
@@ -69,7 +83,8 @@ export async function GET(request: Request) {
 
     const html = `<div style="font-family:system-ui,-apple-system,sans-serif;font-size:15px;color:#111;max-width:520px">
 <p style="margin:0 0 4px">Good morning! Here's your day.</p>
-${section("To do", (todos ?? []).slice(0, 15).map((t) => esc(t.item)), "Nothing on your list. 🎉")}
+${(todos ?? []).length || !personalItems.length ? section("To do", (todos ?? []).slice(0, 15).map((t) => esc(t.item)), "Nothing on your list. 🎉") : ""}
+${personalItems.length ? section("Personal", personalItems.slice(0, 15).map((t) => esc(t.item)), "") + `<p style="margin:6px 0 0;font-size:13px"><a href="${appUrl}/admin/personal" style="color:#8a2346">Open my Personal Dashboard</a></p>` : ""}
 ${section("Calls today", (calls ?? []).map((c) => `${formatTime(c.consultation_at)} · ${esc(`${c.first_name} ${c.last_name ?? ""}`.trim())}`), "No calls today.")}
 ${section("Events today", todayEvents.map((e) => `${e.guest_arrival_time ? `${formatTime(e.guest_arrival_time)} · ` : ""}${esc(e.name)}`), "No events today.")}
 ${laterEvents.length ? section("Later this week", laterEvents.map((e) => `${formatDate(e.event_date)} · ${esc(e.name)}`), "") : ""}
@@ -94,13 +109,16 @@ ${textCount ? `<p style="margin:20px 0 0"><strong>${textCount} client text${text
   return NextResponse.json({ ok: true, ...result });
 }
 
-/** Same inbox as the other admin notices; otherwise the admin login's email. */
-async function adminEmail(supabase: ReturnType<typeof createAdminClient>): Promise<string | null> {
-  if (process.env.ADMIN_NOTIFICATION_EMAIL) return process.env.ADMIN_NOTIFICATION_EMAIL;
+/**
+ * Faith's login (the first admin). The email goes to the same inbox as the
+ * other admin notices if one is set, otherwise to this login's email; her
+ * Personal Dashboard items are the ones this login wrote.
+ */
+async function ownerLogin(supabase: ReturnType<typeof createAdminClient>): Promise<{ id: string; email: string | null } | null> {
   const { data: admin } = await supabase.from("profiles").select("id").eq("role", "admin").order("created_at").limit(1).maybeSingle();
   if (!admin) return null;
   const { data } = await supabase.auth.admin.getUserById(admin.id);
-  return data?.user?.email ?? null;
+  return { id: admin.id, email: data?.user?.email ?? null };
 }
 
 function esc(s: string): string {

@@ -445,6 +445,19 @@ label {
   padding: 0.7rem 0.85rem;
 }
 
+/* Personal Dashboard: small "from yesterday" tag on carried-over items. */
+.carried-tag {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--color-soft);
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
 /* Two columns on a computer, one on a phone. */
 .today-grid {
   display: grid;
