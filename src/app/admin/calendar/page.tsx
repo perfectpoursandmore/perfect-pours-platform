@@ -73,6 +73,26 @@ export default async function AdminCalendarPage({
 
   const [y, m] = anchor.split("-").map(Number);
 
+  // Year total for the year being viewed (the current year in Agenda view).
+  // Counts booked and completed events only: holds (inquiries), cancelled
+  // events and consultation calls are left out.
+  const countYear = view === "agenda" ? Number(today.slice(0, 4)) : y;
+  const [{ count: yearTotal }, { count: yearAhead }] = await Promise.all([
+    supabase
+      .from("events")
+      .select("id", { count: "exact", head: true })
+      .in("status", ["booked", "completed"])
+      .gte("event_date", `${countYear}-01-01`)
+      .lte("event_date", `${countYear}-12-31`),
+    supabase
+      .from("events")
+      .select("id", { count: "exact", head: true })
+      .in("status", ["booked", "completed"])
+      .gt("event_date", today)
+      .gte("event_date", `${countYear}-01-01`)
+      .lte("event_date", `${countYear}-12-31`),
+  ]);
+
   const prevHref =
     view === "month"
       ? `/admin/calendar?view=month&date=${addMonths(firstOfMonth(y, m), -1)}`
@@ -105,6 +125,17 @@ export default async function AdminCalendarPage({
             <span className="l-hold">Hold</span>
             <span className="l-booked">Booked</span>
             <span className="l-done">Done</span>
+          </p>
+          <p style={{ margin: "0.6rem 0 0", fontSize: "1.05rem" }}>
+            <strong>
+              {countYear}: {yearTotal ?? 0} {yearTotal === 1 ? "event" : "events"}
+            </strong>
+            {yearAhead ? (
+              <span className="muted"> ({yearAhead} still coming up)</span>
+            ) : null}
+            <span className="muted small" style={{ display: "block" }}>
+              Booked and done events only. Holds, cancelled events and calls aren&apos;t counted.
+            </span>
           </p>
         </div>
         <QuickAddEvent defaultDate={anchor} autoOpen={searchParams.quickadd === "1"} />
